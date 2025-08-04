@@ -1,0 +1,8 @@
+tqdm
+pandas
+openpyxl
+openai
+docker
+numpy
+dotenv
+google-generativeai
