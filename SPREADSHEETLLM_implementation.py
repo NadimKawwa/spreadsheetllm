@@ -4,6 +4,9 @@ import numpy as np
 from dataclasses import dataclass
 from enum import Enum
 import json 
+from io import BytesIO
+import matplotlib.pyplot as plt
+import matplotlib.colors as mcolors
 
 @dataclass
 class CellInfo:
@@ -23,6 +26,58 @@ class SpreadsheetMetadata:
     anchor_cols: List[int]
     table_boundaries: List[Tuple[int, int, int, int]] #(start_row, end_row, start_col, encd_col)
 
+
+class SpreadsheetVisualizer:
+    """Handles the conversion of a spreadsheet DataFrame to an image."""
+    def to_image(
+        self,
+        data: pd.DataFrame,
+        anchor_rows: List[int] = None,
+        anchor_cols: List[int] = None,
+        proximity_rows: List[int] = None,
+        proximity_cols: List[int] = None,
+    ) -> bytes:
+        """
+        Converts a DataFrame to a styled image using matplotlib, highlighting anchor and proximity cells.
+        """
+        anchor_rows = anchor_rows or []
+        anchor_cols = anchor_cols or []
+        proximity_rows = proximity_rows or []
+        proximity_cols = proximity_cols or []
+
+        fig, ax = plt.subplots(figsize=(data.shape[1] * 1.5, data.shape[0] * 0.5))
+        ax.axis('off')
+        
+        table = ax.table(
+            cellText=data.values,
+            colLabels=data.columns,
+            rowLabels=data.index,
+            cellLoc='center',
+            loc='center',
+            colWidths=[0.1] * len(data.columns)
+        )
+        table.auto_set_font_size(False)
+        table.set_fontsize(10)
+        table.scale(1.2, 1.2)
+
+        for r in range(len(data)):
+            for c in range(len(data.columns)):
+                cell = table[r + 1, c]
+                is_prox_row = r in proximity_rows
+                is_prox_col = c in proximity_cols
+                is_anchor_row = r in anchor_rows
+                is_anchor_col = c in anchor_cols
+                
+                if is_anchor_row or is_anchor_col:
+                    cell.set_facecolor("#FFFF00")  # Yellow for anchors
+                elif is_prox_row or is_prox_col:
+                    cell.set_facecolor("#FFFF99")  # Light yellow for proximity
+
+        buf = BytesIO()
+        plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0.1)
+        plt.close(fig)
+        buf.seek(0)
+        return buf.read()
 
 class DataType(Enum):
     """Predefined data types for format-aware aggreagation"""
@@ -345,59 +400,101 @@ class ChainOfSpreadsheet:
     """
     def __init__(self, llm_interface):
         self.llm = llm_interface 
-        self.sheet_compressor = SheetCompressor() 
+        self.sheet_compressor = SheetCompressor()
+        self.visualizer = SpreadsheetVisualizer()
 
     def process_query(self, spreadsheet_data: pd.DataFrame, query: str) -> str:
         """
-        Process a query using the CoS method.
-        
-        Stage 1: "Table Identification and Boundary Detection - When the compressed 
-        version of the spreadsheet, along with an input query, is given to an LLM, 
-        it locates the table/section of the spreadsheet most relevant to the query."
-        
-        Stage 2: "Response Generation - The query, along with the relevant section 
-        of the spreadsheet, is then input back to the LLM, which generates an 
-        accurate context-aware response to it."
+        Process a query using the CoS method with multimodal input.
         """
-        #compress sheet 
-        compressed_data = self.sheet_compressor.compress_spreadsheet(spreadsheet_data=spreadsheet_data)
+        # Step 1: Get structural anchor information
+        metadata, _ = self.sheet_compressor._extract_structural_anchors(spreadsheet_data)
 
-        #get relevant sections 
-        relevant_sections = self._identify_relevant_sections(compressed_data, query)
+        # Step 2: Generate images
+        full_image_bytes = self.visualizer.to_image(spreadsheet_data)
+        
+        proximity_rows = self.sheet_compressor._filter_by_anchor_proximity(
+            list(range(len(spreadsheet_data))),
+            metadata.anchor_rows,
+            self.sheet_compressor.anchor_threshold
+        )
+        proximity_cols = self.sheet_compressor._filter_by_anchor_proximity(
+            list(range(len(spreadsheet_data.columns))),
+            metadata.anchor_cols,
+            self.sheet_compressor.anchor_threshold
+        )
+        
+        highlighted_image_bytes = self.visualizer.to_image(
+            spreadsheet_data,
+            anchor_rows=metadata.anchor_rows,
+            anchor_cols=metadata.anchor_cols,
+            proximity_rows=proximity_rows,
+            proximity_cols=proximity_cols
+        )
 
-        #generate response 
-        response = self.generate_response(relevant_sections, query)
+        # Step 3: Identify relevant sections using the multimodal LLM
+        relevant_sections = self._identify_relevant_sections(
+            query, full_image_bytes, highlighted_image_bytes
+        )
 
-        return response 
+        # Step 4: Generate a final response based on identified tables
+        response = self._generate_response(spreadsheet_data, relevant_sections, query)
+
+        return response
     
-    def _identify_relevant_sections(self, compressed_data: Dict[str, Any], query: str) -> Dict[str, Any]:
-        """Identify table sections most relevant to the query"""
-        prompt = f"""
-        Given the following compressed spreadsheet data and query, identify the most relevant 
-        table sections and their precise boundaries (rows and columns):
+    def _identify_relevant_sections(self, query: str, full_image: bytes, highlighted_image: bytes) -> Dict[str, Any]:
+        """Identify table sections most relevant to the query using multimodal input."""
+        prompt_text_1 = """
+You are an expert spreadsheet analyst. Based on the two images provided, identify the precise boundaries (top-left row/col and bottom-right row/col) of all distinct tables.
+The first image is the full spreadsheet."""
         
-        Compressed Data: {json.dumps(compressed_data['compressed_data'], indent=2)}
-        Metadata: {compressed_data['metadata']}
-        Query: {query}
+        prompt_text_2 = f"""
+The second image highlights structurally important 'anchor' regions (yellow) that suggest table boundaries. Use this as a guide to find the exact table boundaries in the first image.
+The user's query is: "{query}"
+Please return a JSON object with a list of tables, where each table has 'start_row', 'start_col', 'end_row', and 'end_col' keys."""
+
+        # The llm interface now needs to support multimodal generation
+        response_json_str = self.llm.generate_multimodal(
+            text_parts=[prompt_text_1, prompt_text_2],
+            image_parts=[full_image, highlighted_image]
+        )
         
-        Return the relevant sections with their boundaries.
-        """
-        
-        # This would interface with your LLM
-        relevant_sections = self.llm.generate(prompt)
-        return relevant_sections
+        try:
+            return json.loads(response_json_str)
+        except (json.JSONDecodeError, TypeError):
+            # Handle cases where LLM does not return valid JSON
+            return {"error": "Failed to parse LLM response for table boundaries", "response": response_json_str}
     
-    def _generate_response(self, relevant_sections: Dict[str, Any], query: str) -> str:
-        """Generate final response using relevant sections"""
+    def _generate_response(self, spreadsheet_data: pd.DataFrame, relevant_sections: Dict[str, Any], query: str) -> str:
+        """Generate final response using the extracted table data."""
+        
+        if "error" in relevant_sections or "tables" not in relevant_sections:
+            return f"Could not identify tables to answer the query. LLM response: {relevant_sections.get('response')}"
+
+        # Extract the data from the identified tables
+        tables_data_str = ""
+        for i, table_bounds in enumerate(relevant_sections["tables"]):
+            try:
+                sub_df = spreadsheet_data.iloc[
+                    table_bounds['start_row']:table_bounds['end_row']+1,
+                    table_bounds['start_col']:table_bounds['end_col']+1
+                ]
+                tables_data_str += f"\n--- Table {i+1} ---\n"
+                tables_data_str += sub_df.to_string()
+            except (IndexError, KeyError):
+                tables_data_str += f"\n--- Invalid boundaries for Table {i+1}: {table_bounds} ---\n"
+        
         prompt = f"""
-        Based on the following relevant spreadsheet sections, answer the query:
+Based on the following extracted spreadsheet data, answer the query:
+
+{tables_data_str}
+
+Query: {query}
+
+Provide a comprehensive answer based on the provided table data.
+"""
         
-        Relevant Sections: {json.dumps(relevant_sections, indent=2)}
-        Query: {query}
-        
-        Provide a comprehensive answer based on the spreadsheet data.
-        """
-        
+        # Use a standard text-based generation for the final answer
         response = self.llm.generate(prompt)
         return response
     
@@ -466,7 +563,29 @@ def main():
     # Mock LLM interface (replace with actual LLM)
     class MockLLM:
         def generate(self, prompt: str) -> str:
+            print("--- LLM received text prompt ---")
+            print(f"{prompt[:200]}...")
+            print("------------------------------")
             return f"Generated response for: {prompt[:100]}..."
+
+        def generate_multimodal(self, text_parts: List[str], image_parts: List[bytes]) -> str:
+            # Mock response for table identification
+            print("\n--- LLM received multimodal input for table identification ---")
+            for i, text in enumerate(text_parts):
+                print(f"Text {i+1}: {text[:100].strip()}...")
+                # To see the image, you could save it to a file here
+                # with open(f"debug_image_{i+1}.png", "wb") as f:
+                #     f.write(image_parts[i])
+            print("----------------------------------------------------------\n")
+            
+            # Return a mock JSON for table boundaries based on the example image
+            mock_boundaries = {
+                "tables": [
+                    {"start_row": 0, "start_col": 0, "end_row": 12, "end_col": 1},
+                    {"start_row": 0, "start_col": 6, "end_row": 6, "end_col": 7}
+                ]
+            }
+            return json.dumps(mock_boundaries)
     
     # Initialize system
     llm = MockLLM()
@@ -475,13 +594,13 @@ def main():
     # Load and process spreadsheet
     # spreadsheet_data = spreadsheet_llm.load_spreadsheet("example.xlsx")
     
-    # Create sample data for demonstration
-    sample_data = pd.DataFrame({
-        'Name': ['Alice', 'Bob', 'Charlie', 'David'],
-        'Age': [25, 30, 35, 28],
-        'Salary': [50000, 60000, 70000, 55000],
-        'Department': ['IT', 'HR', 'IT', 'Finance']
-    })
+    # Create sample data for demonstration to mimic the user's image
+    sample_data = pd.DataFrame(
+        [['Example Title', 'Example Title', '', '', '', '', 'Another Title', 'Another Title']] +
+        [['Value', 'Value', '', '', '', '', 'Value', 'Value']] * 6 +
+        [['Value', 'Value', '', '', '', '', '', '']] * 6
+    )
+    sample_data.columns = [f'Col{i}' for i in range(sample_data.shape[1])]
     
     # Compress and encode
     encoded_data = spreadsheet_llm.compress_and_encode(sample_data)

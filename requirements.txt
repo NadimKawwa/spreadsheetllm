@@ -6,3 +6,5 @@ docker
 numpy
 dotenv
 google-generativeai
+matplotlib
+pillow
