@@ -1,14 +1,23 @@
-from dotenv import load_dotenv 
-import json 
-import base64
-from pydantic import BaseModel, Field 
-from typing import Union, List, Dict, Any, Optional, Type, Tuple, Callable
 from dotenv import load_dotenv
+import json
+import base64
+import requests
+import os
+from pydantic import BaseModel
+from typing import Union, List, Dict, Any, Optional
 
 load_dotenv()
 
 
-GEMINI_MODEL_NAME = "gemini-2.5-flash"
+GEMINI_MODEL_NAME = "gemini-1.5-flash-latest"
+GEMINI_MAX_OUTPUT_TOKENS = 8192
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+
+
+class GeminiApiException(Exception):
+    """Custom exception for Gemini API errors."""
+    pass
+
 
 class TextMessage(BaseModel):
     """Represents a text message to be sent to a Language Model (LLM).
@@ -116,5 +125,81 @@ class MultimodalMessage(BaseModel):
             "role": self.role,
             "content": content_parts
         }
-    
-    
+
+
+def call_gemini(
+    messages: List[Union[TextMessage, ExcelMessage, MultimodalMessage]],
+    model_name: str = GEMINI_MODEL_NAME,
+    max_output_tokens: int = GEMINI_MAX_OUTPUT_TOKENS,
+) -> str:
+    """
+    Calls the Google Gemini API deterministically and returns the response text.
+
+    This function constructs a request to the Gemini API with the provided messages,
+    sends it, and processes the response to extract the generated text content.
+    It's configured for deterministic outputs (temperature=0) and does not
+    enforce any safety settings. It handles API key retrieval from environment
+    variables and robust error handling by raising exceptions.
+
+    Args:
+        messages: A list of message objects, which can be TextMessage,
+                  ExcelMessage, or MultimodalMessage instances.
+        model_name: The specific Gemini model to be queried.
+        max_output_tokens: The maximum number of tokens to generate in the response.
+
+    Returns:
+        The text content from the first candidate in the Gemini API response.
+
+    Raises:
+        ValueError: If the GEMINI_API_KEY environment variable is not set.
+        GeminiApiException: For API-specific errors like blocked prompts,
+                            invalid responses, or other issues.
+        requests.exceptions.RequestException: For network-related errors.
+    """
+    api_key = GEMINI_API_KEY
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY environment variable not set.")
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+    headers = {"Content-Type": "application/json"}
+
+    prepared_messages = [msg.prepare_message() for msg in messages]
+
+    payload = {
+        "contents": prepared_messages,
+        "generationConfig": {
+            "temperature": 0,
+            "maxOutputTokens": max_output_tokens,
+            "response_mime_type": "application/json",
+        },
+    }
+
+    try:
+        response = requests.post(url, headers=headers, data=json.dumps(payload))
+        response.raise_for_status()
+        response_json = response.json()
+
+        if "promptFeedback" in response_json and "blockReason" in response_json["promptFeedback"]:
+            block_reason = response_json["promptFeedback"]["blockReason"]
+            raise GeminiApiException(f"API call blocked due to: {block_reason}")
+
+        if "candidates" in response_json and response_json["candidates"]:
+            candidate = response_json["candidates"][0]
+            if "content" in candidate and "parts" in candidate["content"] and candidate["content"]["parts"]:
+                return candidate["content"]["parts"][0]["text"]
+
+        raise GeminiApiException(f"Unexpected response structure: {json.dumps(response_json, indent=2)}")
+
+    except requests.exceptions.HTTPError as http_err:
+        # Attempt to parse the error message from the API response
+        try:
+            error_details = http_err.response.json()
+            error_message = error_details.get("error", {}).get("message", http_err.response.text)
+        except json.JSONDecodeError:
+            error_message = http_err.response.text
+        raise GeminiApiException(f"HTTP Error {http_err.response.status_code}: {error_message}") from http_err
+    except requests.exceptions.RequestException as e:
+        raise GeminiApiException(f"Error calling Gemini API: {e}") from e
+    except (KeyError, IndexError) as e:
+        full_response_text = json.dumps(response_json, indent=2) if 'response_json' in locals() else "N/A"
+        raise GeminiApiException(f"Failed to parse response: {e}. Full response: {full_response_text}") from e
