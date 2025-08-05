@@ -8,3 +8,5 @@ dotenv
 google-generativeai
 matplotlib
 pillow
+instructor
+pydantic
