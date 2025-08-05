@@ -1,0 +1,137 @@
+SYSTEM_PROMPT: |
+  You are an expert at detecting table boundaries in spreadsheets using structural analysis. You understand spreadsheet layouts, data patterns, and can identify where tables begin and end based on structural anchors, data type changes, and format-aware aggregation patterns.
+
+TABLE_DETECTION_PROMPT: |
+  Analyze the following spreadsheet data to detect all table boundaries. The data has been processed through structural-anchor-based compression and represents key structural elements.
+  
+  **Input Format:**
+  The input contains tuples describing spreadsheet cells: (content|address)
+  - Examples: (Year|A1), (2023|B1), (IntNum|A2:A10)
+  - Empty cells may be omitted
+  
+  **Data Type Categories:**
+  - 'IntNum': Integer data ranges
+  - 'FloatNum': Floating point numbers  
+  - 'DateData': Date information
+  - 'EmailData': Email addresses
+  - 'TextData': Text content
+  - 'ScientificNum': Scientific notation
+  - Cell formats: '#,##0', 'd-mmm-yy', 'H:mm:ss', etc.
+  
+  **Detection Rules:**
+  1. Tables have HEADER rows followed by DATA rows
+  2. Look for data type transitions that indicate table boundaries
+  3. Exclude standalone titles, comments, or metadata
+  4. Adjacent cells with similar data types likely belong to the same table
+  5. Structural anchors (format/type changes) mark potential boundaries
+  
+  **Spreadsheet Data:**
+  {spreadsheet_data}
+  
+  **Output Format:**
+  Return a JSON array of table ranges: ["A1:D5", "F2:H10"]
+  
+  Identify ALL distinct tables in the spreadsheet.
+
+MULTIMODAL_TABLE_IDENTIFICATION_PROMPT: |
+  Analyze these spreadsheet images to detect all table boundaries using structural anchor analysis.
+  
+  **Image 1:** Full spreadsheet - shows complete data layout
+  **Image 2:** Structural anchors highlighted - yellow regions mark heterogeneous rows/columns that indicate table boundaries
+  
+  **Detection Method:**
+  1. **Structural Anchors:** Yellow highlighted areas show data type transitions and format changes
+  2. **Proximity Analysis:** Tables exist within {anchor_threshold} units of structural anchors
+  3. **Boundary Detection:** Look for clear separation between different data regions
+  
+  **Task:** Identify precise table boundaries (start_row, start_col, end_row, end_col)
+  
+  **Rules:**
+  - Include headers and data rows only
+  - Exclude titles, comments, empty regions far from anchors
+  - Each table should have consistent structure
+  - Multiple tables may exist in the same spreadsheet
+  
+  **Response Format:**
+  {{
+    "tables": [
+      {{
+        "start_row": 0,
+        "start_col": 0,
+        "end_row": 5, 
+        "end_col": 3,
+        "confidence": 0.95,
+        "anchor_proximity": "Near structural anchors at rows 1,3"
+      }}
+    ]
+  }}
+
+INVERTED_INDEX_ANALYSIS_PROMPT: |
+  Analyze the inverted index representation to identify table boundaries and structure.
+  
+  **Inverted Index Data:**
+  {inverted_index_data}
+  
+  **Analysis Task:**
+  The data has been converted to inverted index format where:
+  - Keys are cell values
+  - Values are lists of cell positions/ranges
+  - Adjacent cells with same values are merged
+  - Empty cells are excluded
+  
+  **Instructions:**
+  1. Group related cell positions to identify table regions
+  2. Look for patterns in data distribution
+  3. Identify header rows vs data rows based on value patterns
+  4. Detect table boundaries from position clustering
+  
+  **Output:** Return table boundary ranges in format: ["A1:D5", "F2:H8"]
+
+DATA_FORMAT_AGGREGATION_PROMPT: |
+  Analyze data-format-aware aggregated representation to detect table structures.
+  
+  **Aggregated Data by Type:**
+  {aggregated_data}
+  
+  **Data Types Present:**
+  - integer_range: Numerical integer data regions
+  - float_range: Floating point data regions  
+  - text: Text content with original values
+  - date: Date information
+  - email: Email addresses
+  - currency: Currency values
+  
+  **Detection Logic:**
+  1. Tables typically have mixed data types in columns
+  2. Headers are usually text, data varies by column type
+  3. Similar data types in adjacent cells indicate table regions
+  4. Boundary changes in data type patterns mark table edges
+  
+  **Task:** Identify all table boundaries from the aggregated format-aware data.
+  
+  **Context:** {context}
+  
+  **Output Format:** JSON array of ranges: ["A1:D10", "F1:J15"]
+
+COMPRESSED_REPRESENTATION_PROMPT: |
+  Given the complete compressed spreadsheet representation, identify all table boundaries.
+  
+  **Compression Metadata:**
+  - Anchor rows: {anchor_rows}
+  - Anchor columns: {anchor_cols}  
+  - Original dimensions: {num_rows}x{num_cols}
+  - Compression ratio: {compression_ratio}
+  
+  **Compressed Data:**
+  {compressed_data}
+  
+  **Table Detection Strategy:**
+  1. **Stage 1 Output:** Structural anchors identify heterogeneous regions
+  2. **Stage 2 Output:** Inverted index shows value distribution patterns
+  3. **Stage 3 Output:** Format-aware aggregation reveals data type clusters
+  
+  **Task:** Synthesize all three compression stages to detect final table boundaries.
+  
+  **Additional Context:** {context}
+  
+  Return precise table ranges that contain headers and data regions only.
