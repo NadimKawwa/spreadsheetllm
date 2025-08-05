@@ -5,3 +5,8 @@
 *venv/*
 *.vscode/*
 
+spreadsheetLLM.pdf
+venv/
+__pycache__/
+.DS_Store
+dataset/
