@@ -78,6 +78,270 @@ class SpreadsheetVisualizer:
         plt.close(fig)
         buf.seek(0)
         return buf.read()
+    
+    def visualize_inverted_index(self, original_data: pd.DataFrame, inverted_index_data: Dict[str, Any]) -> bytes:
+        """
+        Create visualization for Stage 2: Inverted Index Translation.
+        Shows value distribution and frequency analysis.
+        """
+        fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(15, 12))
+        fig.suptitle('Stage 2: Inverted Index Translation Analysis', fontsize=16, fontweight='bold')
+        
+        # 1. Value frequency distribution
+        value_counts = {k: len(v) for k, v in inverted_index_data.items()}
+        sorted_values = sorted(value_counts.items(), key=lambda x: x[1], reverse=True)[:15]
+        
+        if sorted_values:
+            values, counts = zip(*sorted_values)
+            ax1.bar(range(len(values)), counts, color='skyblue', alpha=0.7)
+            ax1.set_title('Top 15 Most Frequent Values', fontweight='bold')
+            ax1.set_xlabel('Values')
+            ax1.set_ylabel('Cell Count')
+            ax1.set_xticks(range(len(values)))
+            ax1.set_xticklabels([str(v)[:10] + '...' if len(str(v)) > 10 else str(v) 
+                                for v in values], rotation=45, ha='right')
+        
+        # 2. Unique values vs original data size
+        unique_values = len(inverted_index_data)
+        original_cells = original_data.shape[0] * original_data.shape[1]
+        non_empty_original = original_data.notna().sum().sum()
+        
+        ax2.pie([unique_values, non_empty_original - unique_values], 
+                labels=[f'Unique Values\n({unique_values})', f'Repeated Values\n({non_empty_original - unique_values})'],
+                autopct='%1.1f%%', startangle=90, colors=['lightcoral', 'lightblue'])
+        ax2.set_title('Value Uniqueness Distribution', fontweight='bold')
+        
+        # 3. Position heat map for top values
+        if sorted_values:
+            heat_data = np.zeros(original_data.shape)
+            for i, (value, _) in enumerate(sorted_values[:5]):  # Top 5 values
+                positions = inverted_index_data.get(str(value), [])
+                for row, col in positions:
+                    if row < heat_data.shape[0] and col < heat_data.shape[1]:
+                        heat_data[row, col] = i + 1
+            
+            im3 = ax3.imshow(heat_data, cmap='viridis', aspect='auto')
+            ax3.set_title('Position Heatmap (Top 5 Values)', fontweight='bold')
+            ax3.set_xlabel('Columns')
+            ax3.set_ylabel('Rows')
+            plt.colorbar(im3, ax=ax3, label='Value Rank')
+        
+        # 4. Data reduction statistics
+        reduction_data = {
+            'Original Cells': original_cells,
+            'Non-Empty Cells': non_empty_original,
+            'Unique Values': unique_values,
+            'Compression Ratio': round(original_cells / unique_values, 2) if unique_values > 0 else 0
+        }
+        
+        bars = ax4.bar(reduction_data.keys(), reduction_data.values(), 
+                      color=['red', 'orange', 'green', 'blue'], alpha=0.7)
+        ax4.set_title('Data Reduction Statistics', fontweight='bold')
+        ax4.set_ylabel('Count')
+        
+        # Add value labels on bars
+        for bar, value in zip(bars, reduction_data.values()):
+            height = bar.get_height()
+            ax4.text(bar.get_x() + bar.get_width()/2., height,
+                    f'{value}', ha='center', va='bottom', fontweight='bold')
+        
+        plt.tight_layout()
+        
+        buf = BytesIO()
+        plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0.1, dpi=150)
+        plt.close(fig)
+        buf.seek(0)
+        return buf.read()
+    
+    def visualize_data_aggregation(self, aggregated_data: Dict[str, Any]) -> bytes:
+        """
+        Create visualization for Stage 3: Data Format-Aware Aggregation.
+        Shows data type distribution and aggregation patterns.
+        """
+        fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(15, 12))
+        fig.suptitle('Stage 3: Data Format-Aware Aggregation Analysis', fontsize=16, fontweight='bold')
+        
+        # 1. Data type distribution
+        type_counts = {}
+        type_cell_counts = {}
+        
+        for data_type, values in aggregated_data.items():
+            type_counts[data_type] = len(values)
+            type_cell_counts[data_type] = sum(len(positions) for positions in values.values())
+        
+        if type_counts:
+            ax1.pie(type_counts.values(), labels=type_counts.keys(), autopct='%1.1f%%', 
+                   startangle=90, colors=plt.cm.Set3.colors)
+            ax1.set_title('Data Type Distribution (by unique values)', fontweight='bold')
+        
+        # 2. Cell count by data type
+        if type_cell_counts:
+            bars = ax2.bar(type_cell_counts.keys(), type_cell_counts.values(), 
+                          color=plt.cm.Set2.colors, alpha=0.8)
+            ax2.set_title('Cell Count by Data Type', fontweight='bold')
+            ax2.set_xlabel('Data Types')
+            ax2.set_ylabel('Number of Cells')
+            ax2.tick_params(axis='x', rotation=45)
+            
+            # Add value labels on bars
+            for bar, value in zip(bars, type_cell_counts.values()):
+                height = bar.get_height()
+                ax2.text(bar.get_x() + bar.get_width()/2., height,
+                        f'{value}', ha='center', va='bottom', fontweight='bold')
+        
+        # 3. Aggregation efficiency (values per type)
+        if type_counts and type_cell_counts:
+            efficiency = {}
+            for data_type in type_counts.keys():
+                if type_counts[data_type] > 0:
+                    efficiency[data_type] = type_cell_counts[data_type] / type_counts[data_type]
+            
+            if efficiency:
+                bars = ax3.bar(efficiency.keys(), efficiency.values(), 
+                              color=plt.cm.Pastel1.colors, alpha=0.8)
+                ax3.set_title('Aggregation Efficiency (Cells per Unique Value)', fontweight='bold')
+                ax3.set_xlabel('Data Types')
+                ax3.set_ylabel('Average Cells per Value')
+                ax3.tick_params(axis='x', rotation=45)
+                
+                # Add value labels on bars
+                for bar, value in zip(bars, efficiency.values()):
+                    height = bar.get_height()
+                    ax3.text(bar.get_x() + bar.get_width()/2., height,
+                            f'{value:.1f}', ha='center', va='bottom', fontweight='bold')
+        
+        # 4. Summary statistics table
+        ax4.axis('tight')
+        ax4.axis('off')
+        
+        summary_data = []
+        for data_type, values in aggregated_data.items():
+            summary_data.append([
+                data_type,
+                len(values),  # Unique values
+                sum(len(positions) for positions in values.values()),  # Total cells
+                f"{sum(len(positions) for positions in values.values()) / len(values):.1f}"  # Avg cells per value
+            ])
+        
+        if summary_data:
+            table = ax4.table(cellText=summary_data,
+                             colLabels=['Data Type', 'Unique Values', 'Total Cells', 'Avg Cells/Value'],
+                             cellLoc='center', loc='center',
+                             colWidths=[0.3, 0.2, 0.2, 0.25])
+            table.auto_set_font_size(False)
+            table.set_fontsize(10)
+            table.scale(1.2, 2)
+            ax4.set_title('Aggregation Summary', fontweight='bold', pad=20)
+        
+        plt.tight_layout()
+        
+        buf = BytesIO()
+        plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0.1, dpi=150)
+        plt.close(fig)
+        buf.seek(0)
+        return buf.read()
+    
+    def create_pipeline_summary(self, original_data: pd.DataFrame, metadata: 'SpreadsheetMetadata', 
+                               inverted_data: Dict[str, Any], aggregated_data: Dict[str, Any],
+                               compression_stats: Dict[str, Any]) -> bytes:
+        """
+        Create overall pipeline visualization showing all three stages.
+        """
+        fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(16, 12))
+        fig.suptitle('SpreadsheetLLM Pipeline Summary: Three-Stage Compression', fontsize=16, fontweight='bold')
+        
+        # 1. Data reduction through stages
+        stage_data = {
+            'Original': original_data.shape[0] * original_data.shape[1],
+            'After Anchoring': sum(len(positions) for positions in inverted_data.values()),
+            'After Inversion': len(inverted_data),
+            'After Aggregation': sum(len(values) for values in aggregated_data.values())
+        }
+        
+        stages = list(stage_data.keys())
+        values = list(stage_data.values())
+        colors = ['red', 'orange', 'yellow', 'green']
+        
+        bars = ax1.bar(stages, values, color=colors, alpha=0.7)
+        ax1.set_title('Data Reduction Through Pipeline', fontweight='bold')
+        ax1.set_ylabel('Count')
+        ax1.tick_params(axis='x', rotation=45)
+        
+        # Add value labels and reduction percentages
+        for i, (bar, value) in enumerate(zip(bars, values)):
+            height = bar.get_height()
+            ax1.text(bar.get_x() + bar.get_width()/2., height,
+                    f'{value}', ha='center', va='bottom', fontweight='bold')
+            if i > 0:
+                reduction = ((values[0] - value) / values[0]) * 100
+                ax1.text(bar.get_x() + bar.get_width()/2., height/2,
+                        f'-{reduction:.1f}%', ha='center', va='center', 
+                        color='white', fontweight='bold')
+        
+        # 2. Compression ratio progression
+        ratios = []
+        for i, value in enumerate(values):
+            ratio = values[0] / value if value > 0 else 0
+            ratios.append(ratio)
+        
+        ax2.plot(stages, ratios, marker='o', linewidth=2, markersize=8, color='green')
+        ax2.set_title('Compression Ratio Progression', fontweight='bold')
+        ax2.set_ylabel('Compression Ratio')
+        ax2.tick_params(axis='x', rotation=45)
+        ax2.grid(True, alpha=0.3)
+        
+        # Add ratio labels
+        for i, (stage, ratio) in enumerate(zip(stages, ratios)):
+            ax2.annotate(f'{ratio:.1f}x', (i, ratio), textcoords="offset points", 
+                        xytext=(0,10), ha='center', fontweight='bold')
+        
+        # 3. Data type evolution
+        # Show how data types are identified in stage 3
+        if aggregated_data:
+            type_counts = {dtype: sum(len(positions) for positions in values.values()) 
+                          for dtype, values in aggregated_data.items()}
+            
+            wedges, texts, autotexts = ax3.pie(type_counts.values(), labels=type_counts.keys(), 
+                                              autopct='%1.1f%%', startangle=90, 
+                                              colors=plt.cm.Set3.colors)
+            ax3.set_title('Final Data Type Distribution', fontweight='bold')
+        
+        # 4. Key statistics summary
+        ax4.axis('tight')
+        ax4.axis('off')
+        
+        stats_data = [
+            ['Original Dimensions', f"{original_data.shape[0]} × {original_data.shape[1]}"],
+            ['Anchor Points', f"{len(metadata.anchor_rows)} rows, {len(metadata.anchor_cols)} cols"],
+            ['Unique Values (Stage 2)', f"{len(inverted_data)}"],
+            ['Data Types (Stage 3)', f"{len(aggregated_data)}"],
+            ['Final Compression Ratio', f"{compression_stats.get('compression_ratio', 0):.2f}x"],
+            ['Storage Reduction', f"{((1 - 1/compression_stats.get('compression_ratio', 1)) * 100):.1f}%"]
+        ]
+        
+        table = ax4.table(cellText=stats_data,
+                         colLabels=['Metric', 'Value'],
+                         cellLoc='left', loc='center',
+                         colWidths=[0.6, 0.4])
+        table.auto_set_font_size(False)
+        table.set_fontsize(11)
+        table.scale(1.2, 2)
+        ax4.set_title('Pipeline Statistics', fontweight='bold', pad=20)
+        
+        # Style the table
+        table[(0, 0)].set_facecolor('#4CAF50')
+        table[(0, 1)].set_facecolor('#4CAF50')
+        for i in range(len(stats_data)):
+            table[(i + 1, 0)].set_facecolor('#E8F5E8' if i % 2 == 0 else '#F1F8E9')
+            table[(i + 1, 1)].set_facecolor('#E8F5E8' if i % 2 == 0 else '#F1F8E9')
+        
+        plt.tight_layout()
+        
+        buf = BytesIO()
+        plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0.1, dpi=150)
+        plt.close(fig)
+        buf.seek(0)
+        return buf.read()
 
 class DataType(Enum):
     """Predefined data types for format-aware aggreagation"""
