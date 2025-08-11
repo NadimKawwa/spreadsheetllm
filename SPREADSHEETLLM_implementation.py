@@ -1,4 +1,4 @@
-from typing import Dict, List, Tuple, Optional, Any 
+from typing import Dict, List, Tuple, Optional, Any, Union 
 import pandas as pd
 import numpy as np 
 from dataclasses import dataclass
@@ -10,35 +10,61 @@ import matplotlib.colors as mcolors
 
 @dataclass
 class CellInfo:
-    """Represents info about a spreadhseet cell"""
+    """Represents information about a spreadsheet cell.
+    
+    Attributes:
+        value: The cell's value (can be any type)
+        data_type: String representation of the cell's data type
+        format_string: Optional formatting information for the cell
+        position: Tuple containing (row, column) coordinates
+        is_anchor: Whether this cell is identified as a structural anchor
+    """
     value: Any 
     data_type: str 
     format_string: Optional[str]
-    position: Tuple[int, int] #row, col
+    position: Tuple[int, int]  # (row, col)
     is_anchor: bool = False 
 
 @dataclass 
 class SpreadsheetMetadata:
-    """Metadata about the spreadsheet structure """
+    """Metadata about the spreadsheet structure.
+    
+    Attributes:
+        num_rows: Total number of rows in the original spreadsheet
+        num_cols: Total number of columns in the original spreadsheet
+        anchor_rows: List of row indices identified as structural anchors
+        anchor_cols: List of column indices identified as structural anchors
+        table_boundaries: List of tuples defining table boundaries as (start_row, end_row, start_col, end_col)
+    """
     num_rows: int 
     num_cols: int 
     anchor_rows: List[int]
     anchor_cols: List[int]
-    table_boundaries: List[Tuple[int, int, int, int]] #(start_row, end_row, start_col, encd_col)
+    table_boundaries: List[Tuple[int, int, int, int]]  # (start_row, end_row, start_col, end_col)
 
 
 class SpreadsheetVisualizer:
     """Handles the conversion of a spreadsheet DataFrame to an image."""
+    
     def to_image(
         self,
         data: pd.DataFrame,
-        anchor_rows: List[int] = None,
-        anchor_cols: List[int] = None,
-        proximity_rows: List[int] = None,
-        proximity_cols: List[int] = None,
+        anchor_rows: Optional[List[int]] = None,
+        anchor_cols: Optional[List[int]] = None,
+        proximity_rows: Optional[List[int]] = None,
+        proximity_cols: Optional[List[int]] = None,
     ) -> bytes:
-        """
-        Converts a DataFrame to a styled image using matplotlib, highlighting anchor and proximity cells.
+        """Converts a DataFrame to a styled image using matplotlib, highlighting anchor and proximity cells.
+        
+        Args:
+            data: The DataFrame to visualize
+            anchor_rows: List of row indices to highlight as anchors (yellow)
+            anchor_cols: List of column indices to highlight as anchors (yellow)
+            proximity_rows: List of row indices to highlight as proximity cells (light yellow)
+            proximity_cols: List of column indices to highlight as proximity cells (light yellow)
+            
+        Returns:
+            Image data as bytes in PNG format
         """
         anchor_rows = anchor_rows or []
         anchor_cols = anchor_cols or []
@@ -80,9 +106,17 @@ class SpreadsheetVisualizer:
         return buf.read()
     
     def visualize_inverted_index(self, original_data: pd.DataFrame, inverted_index_data: Dict[str, Any]) -> bytes:
-        """
-        Create visualization for Stage 2: Inverted Index Translation.
-        Shows value distribution and frequency analysis.
+        """Create visualization for Stage 2: Inverted Index Translation.
+        
+        Shows value distribution and frequency analysis to help understand
+        the compression effectiveness of the inverted index approach.
+        
+        Args:
+            original_data: The original DataFrame before compression
+            inverted_index_data: Dictionary mapping values to their cell positions
+            
+        Returns:
+            Image data as bytes in PNG format showing analysis charts
         """
         fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(15, 12))
         fig.suptitle('Stage 2: Inverted Index Translation Analysis', fontsize=16, fontweight='bold')
@@ -154,9 +188,16 @@ class SpreadsheetVisualizer:
         return buf.read()
     
     def visualize_data_aggregation(self, aggregated_data: Dict[str, Any]) -> bytes:
-        """
-        Create visualization for Stage 3: Data Format-Aware Aggregation.
-        Shows data type distribution and aggregation patterns.
+        """Create visualization for Stage 3: Data Format-Aware Aggregation.
+        
+        Shows data type distribution and aggregation patterns to demonstrate
+        how different data types are identified and grouped together.
+        
+        Args:
+            aggregated_data: Dictionary mapping data types to their aggregated values
+            
+        Returns:
+            Image data as bytes in PNG format showing aggregation analysis
         """
         fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(15, 12))
         fig.suptitle('Stage 3: Data Format-Aware Aggregation Analysis', fontsize=16, fontweight='bold')
@@ -241,11 +282,28 @@ class SpreadsheetVisualizer:
         buf.seek(0)
         return buf.read()
     
-    def create_pipeline_summary(self, original_data: pd.DataFrame, metadata: 'SpreadsheetMetadata', 
-                               inverted_data: Dict[str, Any], aggregated_data: Dict[str, Any],
-                               compression_stats: Dict[str, Any]) -> bytes:
-        """
-        Create overall pipeline visualization showing all three stages.
+    def create_pipeline_summary(
+        self, 
+        original_data: pd.DataFrame, 
+        metadata: SpreadsheetMetadata, 
+        inverted_data: Dict[str, Any], 
+        aggregated_data: Dict[str, Any],
+        compression_stats: Dict[str, Any]
+    ) -> bytes:
+        """Create overall pipeline visualization showing all three stages.
+        
+        Provides a comprehensive view of the entire SpreadsheetLLM compression pipeline,
+        showing data reduction, compression ratios, and final statistics.
+        
+        Args:
+            original_data: The original DataFrame before any processing
+            metadata: Spreadsheet metadata including anchor information
+            inverted_data: Result from Stage 2 (inverted index translation)
+            aggregated_data: Result from Stage 3 (data format-aware aggregation)
+            compression_stats: Dictionary containing compression statistics
+            
+        Returns:
+            Image data as bytes in PNG format showing pipeline summary
         """
         fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(16, 12))
         fig.suptitle('SpreadsheetLLM Pipeline Summary: Three-Stage Compression', fontsize=16, fontweight='bold')
@@ -344,7 +402,11 @@ class SpreadsheetVisualizer:
         return buf.read()
 
 class DataType(Enum):
-    """Predefined data types for format-aware aggreagation"""
+    """Predefined data types for format-aware aggregation.
+    
+    These data types are used by the DataTypeRecognizer to classify cell values
+    according to their semantic meaning and format patterns.
+    """
     YEAR = "year"
     INTEGER = "integer"
     FLOATING_POINT = "float"
@@ -359,13 +421,21 @@ class DataType(Enum):
 
 
 class DataTypeRecognizer:
-    """
-    Recognizes data types as described in the paper:
-    "a rule-based recognizer to map a cell value to a specific predefined data type"
+    """Recognizes data types as described in the paper.
+    
+    Implements a rule-based recognizer to map a cell value to a specific predefined data type.
+    This is crucial for the data format-aware aggregation stage of the SpreadsheetLLM pipeline.
     """
     
     def recognize_type(self, value: str) -> DataType:
-        """Recognize the data type of a cell value"""
+        """Recognize the data type of a cell value.
+        
+        Args:
+            value: The cell value as a string to be classified
+            
+        Returns:
+            The identified DataType enum value
+        """
         if self._is_year(value):
             return DataType.YEAR
         elif self._is_percentage(value):
@@ -388,9 +458,11 @@ class DataTypeRecognizer:
             return DataType.TEXT
 
     def _is_year(self, value: str) -> bool:
+        """Check if value represents a year (4-digit number)."""
         return isinstance(value, str) and len(value) == 4 and value.isdigit()
 
     def _is_integer(self, value: str) -> bool:
+        """Check if value represents an integer."""
         try:
             int(value)
             return True
@@ -398,6 +470,7 @@ class DataTypeRecognizer:
             return False
 
     def _is_float(self, value: str) -> bool:
+        """Check if value represents a floating-point number."""
         try:
             float(value)
             return '.' in value and 'e' not in value.lower()
@@ -405,12 +478,15 @@ class DataTypeRecognizer:
             return False
 
     def _is_percentage(self, value: str) -> bool:
+        """Check if value represents a percentage (ends with % and has numeric part)."""
         return isinstance(value, str) and value.endswith('%') and self._is_float(value[:-1])
 
     def _is_scientific(self, value: str) -> bool:
+        """Check if value represents a number in scientific notation."""
         return 'e' in str(value).lower() and self._is_float(str(value).replace('e', ''))
 
     def _is_date(self, value: str) -> bool:
+        """Check if value represents a date."""
         try:
             pd.to_datetime(value)
             # Avoid matching simple integers as dates
@@ -419,59 +495,70 @@ class DataTypeRecognizer:
             return False
 
     def _is_time(self, value: str) -> bool:
+        """Check if value represents a time (simple heuristic)."""
         # Simple check, might need to be more robust
         return (isinstance(value, str) and ':' in value and 
                 any(c.isdigit() for c in value))
 
     def _is_currency(self, value: str) -> bool:
+        """Check if value represents a currency amount."""
         if not isinstance(value, str):
             return False
         return (value.startswith('$') or value.startswith('€') or value.startswith('£')) and self._is_float(value[1:])
 
     def _is_email(self, value: str) -> bool:
+        """Check if value represents an email address."""
         if not isinstance(value, str):
             return False
         return '@' in value and '.' in value.split('@')[-1]
 
 class SheetCompressor:
-    """ Main compression framework implementing the three modules from the papper
-    1. Structural anchor based extraction
-    2. inverted inde translation
-    3. data format aware aggregation
+    """Main compression framework implementing the three modules from the paper.
     
+    Implements the SpreadsheetLLM compression pipeline with three stages:
+    1. Structural anchor-based extraction
+    2. Inverted index translation
+    3. Data format-aware aggregation
+    
+    This class provides the core functionality for compressing spreadsheet data
+    while preserving structural and semantic information.
     """
 
-    def __init__(self, anchor_threshold: int = 3):
-        """initialize the compressor 
+    def __init__(self, anchor_threshold: int = 3) -> None:
+        """Initialize the compressor.
         
         Args:
-            anchor_threshold: Distance threshold for structural anchors (k parameter from paper). parameter k serves
-as a threshold to control the scope of neighborhood
-retention, effectively eliminating areas predomi-
-nantly filled with homogeneous data that do not
-contribute to an understanding of the spreadsheet’s
-layout and structure
-
+            anchor_threshold: Distance threshold for structural anchors (k parameter from paper).
+                The parameter k serves as a threshold to control the scope of neighborhood
+                retention, effectively eliminating areas predominantly filled with homogeneous
+                data that do not contribute to an understanding of the spreadsheet's layout
+                and structure.
         """
 
         self.anchor_threshold = anchor_threshold
         self.data_type_recognizer = DataTypeRecognizer() 
 
     def compress_spreadsheet(self, spreadsheet_data: pd.DataFrame) -> Dict[str, Any]:
-        """Main compression algo to three stage apprach 
+        """Main compression algorithm using three-stage approach.
         
-        As paper states: "Using these anchor points, our method discards rows and 
+        As the paper states: "Using these anchor points, our method discards rows and 
         columns that are located more than k units away from any anchor point, because 
-        they rarely serve as table boundaries"
+        they rarely serve as table boundaries."
+        
+        Args:
+            spreadsheet_data: Input DataFrame to be compressed
+            
+        Returns:
+            Dictionary containing metadata, compressed data, and compression statistics
         """
 
-        #step 1: strucgtural anchor based logic
+        # Step 1: Structural anchor-based extraction
         metadata, filtered_data = self._extract_structural_anchors(spreadsheet_data)
 
-        #step 2: inverted index translation 
+        # Step 2: Inverted index translation 
         inverted_index_data = self._inverted_index_translation(filtered_data)
 
-        #step 3: data format aware aggregation
+        # Step 3: Data format-aware aggregation
         final_compressed = self._data_format_aware_aggregation(inverted_index_data)
 
         return {
@@ -482,23 +569,32 @@ layout and structure
     
 
     def _extract_structural_anchors(self, data: pd.DataFrame) -> Tuple[SpreadsheetMetadata, pd.DataFrame]:
-        """step 1:
-        indentify and extract structural anchors 
+        """Step 1: Identify and extract structural anchors.
+        
         The paper explains: "We identify structural anchors — heterogeneous rows and 
-        columns at possible table boundaries that offer substantial layout insights"
-      
+        columns at possible table boundaries that offer substantial layout insights."
+        
+        Args:
+            data: Input DataFrame to analyze
+            
+        Returns:
+            Tuple containing spreadsheet metadata and filtered DataFrame
         """
         anchor_rows = self._identify_anchor_rows(data)
         anchor_cols = self._identify_anchor_cols(data)
 
-        #filter data based on anchor proximity 
-        filtered_rows = self._filter_by_anchor_proximity(list(range(len(data))), 
-                                                         anchor_rows, 
-                                                         self.anchor_threshold)
+        # Filter data based on anchor proximity 
+        filtered_rows = self._filter_by_anchor_proximity(
+            list(range(len(data))), 
+            anchor_rows, 
+            self.anchor_threshold
+        )
         
-        filtered_cols = self._filter_by_anchor_proximity(list(range(len(data.columns))), 
-                                                         anchor_cols, 
-                                                         self.anchor_threshold)
+        filtered_cols = self._filter_by_anchor_proximity(
+            list(range(len(data.columns))), 
+            anchor_cols, 
+            self.anchor_threshold
+        )
         
         filtered_data = data.iloc[filtered_rows, filtered_cols]
         metadata = SpreadsheetMetadata(
@@ -512,7 +608,14 @@ layout and structure
         return metadata, filtered_data 
     
     def _identify_anchor_rows(self, data: pd.DataFrame) -> List[int]:
-        """Identify rows that are structurally different from their neighbors"""
+        """Identify rows that are structurally different from their neighbors.
+        
+        Args:
+            data: DataFrame to analyze for row anchors
+            
+        Returns:
+            List of row indices that serve as structural anchors
+        """
         anchor_rows = []
         for i in range(len(data)):
             current_row_types = [self.data_type_recognizer.recognize_type(str(v)) for v in data.iloc[i].values]
@@ -529,7 +632,14 @@ layout and structure
         return anchor_rows
 
     def _identify_anchor_cols(self, data: pd.DataFrame) -> List[int]:
-        """Identify columns that are structurally different from their neighbors"""
+        """Identify columns that are structurally different from their neighbors.
+        
+        Args:
+            data: DataFrame to analyze for column anchors
+            
+        Returns:
+            List of column indices that serve as structural anchors
+        """
         anchor_cols = []
         for i in range(len(data.columns)):
             current_col_types = [self.data_type_recognizer.recognize_type(str(v)) for v in data.iloc[:, i].values]
@@ -546,7 +656,16 @@ layout and structure
         return anchor_cols
     
     def _filter_by_anchor_proximity(self, indices: List[int], anchors: List[int], threshold: int) -> List[int]:
-        """Filter indices to keep only those within the threshold distance of an anchor"""
+        """Filter indices to keep only those within the threshold distance of an anchor.
+        
+        Args:
+            indices: List of all possible indices
+            anchors: List of anchor indices
+            threshold: Maximum distance from an anchor to retain
+            
+        Returns:
+            Filtered list of indices within threshold distance of any anchor
+        """
         if not anchors:
             return indices
         
@@ -557,6 +676,16 @@ layout and structure
         return sorted(list(filtered_indices))
 
     def _detect_table_boundaries(self, data: pd.DataFrame, anchor_rows: List[int], anchor_cols: List[int]) -> List[Tuple[int, int, int, int]]:
+        """Detect table boundaries based on anchor points.
+        
+        Args:
+            data: Original DataFrame
+            anchor_rows: List of anchor row indices
+            anchor_cols: List of anchor column indices
+            
+        Returns:
+            List of tuples defining table boundaries as (start_row, end_row, start_col, end_col)
+        """
         # This is a placeholder for a more sophisticated table detection algorithm.
         # For now, it returns the boundaries of the entire filtered sheet.
         if not anchor_rows or not anchor_cols:
@@ -569,13 +698,18 @@ layout and structure
         return [(min_row, max_row, min_col, max_col)]
     
     def _inverted_index_translation(self, data: pd.DataFrame) -> Dict[str, Any]: 
-        """
-        Stage 2: Convert to inverted index format.
+        """Stage 2: Convert to inverted index format.
         
-        As described: "The first stage involves converting the traditional matrix-style 
+        As described in the paper: "The first stage involves converting the traditional matrix-style 
         encoding into a dictionary format, where cell values serve as keys indexing the 
         addresses. In the second stage, cells sharing the same value are merged, with 
-        empty cells excluded and cell addresses noted as ranges"
+        empty cells excluded and cell addresses noted as ranges."
+        
+        Args:
+            data: Filtered DataFrame from Stage 1
+            
+        Returns:
+            Dictionary mapping cell values to lists of their positions
         """
         inverted_index = {} 
 
@@ -583,8 +717,8 @@ layout and structure
             for col_idx in range(len(data.columns)):
                 value = data.iloc[row_idx, col_idx]
 
-                #skip empty 
-                if pd.isna(value) or value =="":
+                # Skip empty cells
+                if pd.isna(value) or value == "":
                     continue 
                 value_key = str(value)
                 if value_key not in inverted_index:
@@ -592,13 +726,20 @@ layout and structure
 
                 inverted_index[value_key].append((row_idx, col_idx))
 
-        #merge adjacent cells 
+        # Merge adjacent cells 
         compressed_index = self._merge_cell_ranges(inverted_index)
 
         return compressed_index
     
     def _merge_cell_ranges(self, inverted_index: Dict[str, List[Tuple[int, int]]]) -> Dict[str, Any]:
-        """Merge adjacent cell coordinates into ranges"""
+        """Merge adjacent cell coordinates into ranges.
+        
+        Args:
+            inverted_index: Dictionary mapping values to lists of cell positions
+            
+        Returns:
+            Compressed index with merged ranges (simplified implementation)
+        """
         compressed_index = {}
         for value, positions in inverted_index.items():
             if not positions:
@@ -611,12 +752,17 @@ layout and structure
         return compressed_index
     
     def _data_format_aware_aggregation(self, inverted_data: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Stage 3: Apply data-format-aware aggregation.
+        """Stage 3: Apply data-format-aware aggregation.
         
         The paper notes: "adjacent cells typically share the same data format" and 
         "the concrete numerical values are not essential for understanding the 
-        structure and semantics of the spreadsheet"
+        structure and semantics of the spreadsheet."
+        
+        Args:
+            inverted_data: Result from Stage 2 (inverted index translation)
+            
+        Returns:
+            Aggregated data grouped by data types
         """
 
         aggregated_data = {}
@@ -628,7 +774,7 @@ layout and structure
                 aggregated_data[type_key] = {} 
 
 
-            #group by data type and create reresentative values 
+            # Group by data type and create representative values 
             if data_type in [DataType.INTEGER, DataType.FLOATING_POINT, DataType.CURRENCY]:
                 # For numerical data, use type information instead of concrete values
                 range_key = f"{type_key}_range"
@@ -641,12 +787,21 @@ layout and structure
         
         return aggregated_data
     def _calculate_compression_stats(self, original_data: pd.DataFrame) -> Dict[str, Any]:
-        """Calculate compression statistics"""
+        """Calculate compression statistics.
+        
+        Args:
+            original_data: The original DataFrame before compression
+            
+        Returns:
+            Dictionary containing compression statistics and ratios
+        """
         original_cells = original_data.size
         
         # This is a simplified calculation. A more accurate measure would involve token counts.
         compressed_size = 0
-        final_compressed = self._data_format_aware_aggregation(self._inverted_index_translation(original_data))
+        final_compressed = self._data_format_aware_aggregation(
+            self._inverted_index_translation(original_data)
+        )
         for _, values in final_compressed.items():
             compressed_size += len(values)
             
@@ -657,19 +812,31 @@ layout and structure
         }
     
 class ChainOfSpreadsheet:
-    """
-    Implementation of the Chain of Spreadsheet (CoS) method for downstream tasks.
+    """Implementation of the Chain of Spreadsheet (CoS) method for downstream tasks.
     
     The paper describes this as having "two stages": table identification and response generation.
+    This class handles multimodal query processing using both visual and textual representations
+    of spreadsheet data.
     """
-    def __init__(self, llm_interface):
+    def __init__(self, llm_interface) -> None:
+        """Initialize the Chain of Spreadsheet processor.
+        
+        Args:
+            llm_interface: Interface to the language model for query processing
+        """
         self.llm = llm_interface 
         self.sheet_compressor = SheetCompressor()
         self.visualizer = SpreadsheetVisualizer()
 
     def process_query(self, spreadsheet_data: pd.DataFrame, query: str) -> str:
-        """
-        Process a query using the CoS method with multimodal input.
+        """Process a query using the CoS method with multimodal input.
+        
+        Args:
+            spreadsheet_data: The input DataFrame to query
+            query: Natural language query to process
+            
+        Returns:
+            Generated response to the query
         """
         # Step 1: Get structural anchor information
         metadata, _ = self.sheet_compressor._extract_structural_anchors(spreadsheet_data)
@@ -707,7 +874,16 @@ class ChainOfSpreadsheet:
         return response
     
     def _identify_relevant_sections(self, query: str, full_image: bytes, highlighted_image: bytes) -> Dict[str, Any]:
-        """Identify table sections most relevant to the query using multimodal input."""
+        """Identify table sections most relevant to the query using multimodal input.
+        
+        Args:
+            query: The user's natural language query
+            full_image: Image bytes of the complete spreadsheet
+            highlighted_image: Image bytes with anchor points highlighted
+            
+        Returns:
+            Dictionary containing identified table boundaries or error information
+        """
         prompt_text_1 = """
 You are an expert spreadsheet analyst. Based on the two images provided, identify the precise boundaries (top-left row/col and bottom-right row/col) of all distinct tables.
 The first image is the full spreadsheet."""
@@ -717,7 +893,7 @@ The second image highlights structurally important 'anchor' regions (yellow) tha
 The user's query is: "{query}"
 Please return a JSON object with a list of tables, where each table has 'start_row', 'start_col', 'end_row', and 'end_col' keys."""
 
-        # The llm interface now needs to support multimodal generation
+        # The LLM interface now needs to support multimodal generation
         response_json_str = self.llm.generate_multimodal(
             text_parts=[prompt_text_1, prompt_text_2],
             image_parts=[full_image, highlighted_image]
@@ -730,7 +906,16 @@ Please return a JSON object with a list of tables, where each table has 'start_r
             return {"error": "Failed to parse LLM response for table boundaries", "response": response_json_str}
     
     def _generate_response(self, spreadsheet_data: pd.DataFrame, relevant_sections: Dict[str, Any], query: str) -> str:
-        """Generate final response using the extracted table data."""
+        """Generate final response using the extracted table data.
+        
+        Args:
+            spreadsheet_data: The original DataFrame
+            relevant_sections: Dictionary containing identified table boundaries
+            query: The user's original query
+            
+        Returns:
+            Final generated response to the query
+        """
         
         if "error" in relevant_sections or "tables" not in relevant_sections:
             return f"Could not identify tables to answer the query. LLM response: {relevant_sections.get('response')}"
@@ -763,17 +948,33 @@ Provide a comprehensive answer based on the provided table data.
         return response
     
 class SpreadsheetLLM:
-    """
-    Main interface for the SpreadsheetLLM system.
-    Integrates compression and query processing capabilities.
+    """Main interface for the SpreadsheetLLM system.
+    
+    Integrates compression and query processing capabilities, providing a unified
+    interface for loading, compressing, and querying spreadsheet data.
     """
     
-    def __init__(self, llm_interface):
+    def __init__(self, llm_interface) -> None:
+        """Initialize the SpreadsheetLLM system.
+        
+        Args:
+            llm_interface: Interface to the language model for query processing
+        """
         self.compressor = SheetCompressor()
         self.chain_of_spreadsheet = ChainOfSpreadsheet(llm_interface)
     
     def load_spreadsheet(self, file_path: str) -> pd.DataFrame:
-        """Load spreadsheet from various formats"""
+        """Load spreadsheet from various formats.
+        
+        Args:
+            file_path: Path to the spreadsheet file (.xlsx, .xls, or .csv)
+            
+        Returns:
+            DataFrame containing the loaded spreadsheet data
+            
+        Raises:
+            ValueError: If the file format is not supported
+        """
         if file_path.endswith('.xlsx') or file_path.endswith('.xls'):
             return pd.read_excel(file_path)
         elif file_path.endswith('.csv'):
@@ -782,12 +983,17 @@ class SpreadsheetLLM:
             raise ValueError("Unsupported file format")
     
     def compress_and_encode(self, spreadsheet_data: pd.DataFrame) -> str:
-        """
-        Compress spreadsheet and convert to LLM-friendly encoding.
+        """Compress spreadsheet and convert to LLM-friendly encoding.
         
         The paper reports: "The compression ratio at this state reaches 24.79" and 
         "converts a spreadsheet consisting of 576 rows and 23 columns with a vanilla 
         encoding of 61,240 tokens to a compact representation with only 708 tokens."
+        
+        Args:
+            spreadsheet_data: DataFrame to compress and encode
+            
+        Returns:
+            String representation suitable for LLM input
         """
         compressed_data = self.compressor.compress_spreadsheet(spreadsheet_data)
         
@@ -797,12 +1003,27 @@ class SpreadsheetLLM:
         return encoding
     
     def query_spreadsheet(self, spreadsheet_data: pd.DataFrame, query: str) -> str:
-        """Process natural language queries against spreadsheet data"""
+        """Process natural language queries against spreadsheet data.
+        
+        Args:
+            spreadsheet_data: DataFrame to query
+            query: Natural language query
+            
+        Returns:
+            Generated response to the query
+        """
         return self.chain_of_spreadsheet.process_query(spreadsheet_data, query)
     
     def _create_llm_encoding(self, compressed_data: Dict[str, Any]) -> str:
-        """Convert compressed data to LLM-friendly text format"""
-        # This would implement the specific text encoding format
+        """Convert compressed data to LLM-friendly text format.
+        
+        Args:
+            compressed_data: Dictionary containing compressed spreadsheet data
+            
+        Returns:
+            String representation of the compressed data suitable for LLM input
+        """
+        # This implements the specific text encoding format
         # Using JSON-like structure as mentioned in the paper
         encoding_parts = []
         
